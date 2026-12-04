@@ -60,6 +60,7 @@
     "tags": [
       "Named Entity Recognition",
       "LLM Distillation",
+      "Automatic Annotation",
       "spaCy",
       "Ollama"
     ],
@@ -106,6 +107,7 @@
       "Information Extraction",
       "Named Entity Recognition",
       "Relation Extraction",
+      "Automatic Annotation",
       "Evaluation",
       "spaCy",
       "Neo4j"
@@ -156,6 +158,7 @@
       "Information Extraction",
       "Text Classification",
       "LLM Distillation",
+      "Automatic Annotation",
       "Evaluation",
       "spaCy",
       "Google Gemini"

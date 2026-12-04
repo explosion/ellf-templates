@@ -43,7 +43,7 @@ Measure a classifier that's built on an LLM prompt against people, without chang
 
 Annotate texts with named entities using a panel of open-weight LLMs on your own cluster's GPU, with no per-token API costs. Three models served by Ollama annotate every text, correction rules fix the errors they make systematically, a Dawid-Skene consensus learns how far to trust each model, and a short yes/no review of the entities it's least sure of corrects it into a silver-standard dataset, with an optional corrected evaluation set.
 
-**Tags:** Named Entity Recognition, LLM Distillation, spaCy, Ollama
+**Tags:** Named Entity Recognition, LLM Distillation, Automatic Annotation, spaCy, Ollama
 
 | Tasks | Actions | Services | Plans | GPU |
 | :---: | :---: | :---: | :---: | :---: |
@@ -63,7 +63,7 @@ Find the errors in a large set of named entity annotations by checking every tex
 
 Turn your documents into a knowledge graph of entities and relations, and measure how accurate it is. Entity mentions, links to your own entity list, and relations are labelled as separate steps by rules, models, LLMs or annotators, and each step is scored against gold labels from held-out documents, as is the final graph. The graph runs in Neo4j on your cluster, and every edge points back to the passages it came from.
 
-**Tags:** Information Extraction, Named Entity Recognition, Relation Extraction, Evaluation, spaCy, Neo4j
+**Tags:** Information Extraction, Named Entity Recognition, Relation Extraction, Automatic Annotation, Evaluation, spaCy, Neo4j
 
 | Tasks | Actions | Agents | Services | Custom recipes | Plans |
 | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -83,7 +83,7 @@ Find out whether Jev is good enough to route IT support tickets to the right tec
 
 Extract products, features, error codes, versions and integrations from customer support tickets and route each ticket to the right queue. An LLM drafts the entity annotations, people curate them, a pretrained pipeline suggests the generic entity types, and the passes are adjudicated into a gold set that trains a custom spaCy NER pipeline and a separate routing classifier.
 
-**Tags:** Information Extraction, Text Classification, LLM Distillation, Evaluation, spaCy, Google Gemini
+**Tags:** Information Extraction, Text Classification, LLM Distillation, Automatic Annotation, Evaluation, spaCy, Google Gemini
 
 | Tasks | Actions | Agents | Services | Plans | Sample data | API keys |
 | :---: | :---: | :---: | :---: | :---: | :---: | --- |
