@@ -62,7 +62,10 @@
       "LLM Distillation",
       "Automatic Annotation",
       "spaCy",
-      "Ollama"
+      "Ollama",
+      "Google Gemma",
+      "gpt-oss",
+      "Mistral"
     ],
     "counts": {
       "tasks": 2,

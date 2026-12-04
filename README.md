@@ -43,7 +43,7 @@ Measure a classifier that's built on an LLM prompt against people, without chang
 
 Annotate texts with named entities using a panel of open-weight LLMs on your own cluster's GPU, with no per-token API costs. Three models served by Ollama annotate every text, correction rules fix the errors they make systematically, a Dawid-Skene consensus learns how far to trust each model, and a short yes/no review of the entities it's least sure of corrects it into a silver-standard dataset, with an optional corrected evaluation set.
 
-**Tags:** Named Entity Recognition, LLM Distillation, Automatic Annotation, spaCy, Ollama
+**Tags:** Named Entity Recognition, LLM Distillation, Automatic Annotation, spaCy, Ollama, Google Gemma, gpt-oss, Mistral
 
 | Tasks | Actions | Services | Plans | GPU |
 | :---: | :---: | :---: | :---: | :---: |
