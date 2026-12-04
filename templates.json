@@ -63,6 +63,7 @@
       "Automatic Annotation",
       "spaCy",
       "Ollama",
+      "Google",
       "Gemma",
       "gpt-oss",
       "Mistral"
@@ -147,6 +148,7 @@
       "Text Classification",
       "Evaluation",
       "Jev",
+      "Google",
       "Gemini"
     ],
     "counts": {
@@ -176,6 +178,7 @@
       "Automatic Annotation",
       "Evaluation",
       "spaCy",
+      "Google",
       "Gemini"
     ],
     "counts": {
