@@ -24,6 +24,7 @@ A JSON list with one object per template, in the same order as the README, with 
 | `gpu` | `true` if a job in the template can run on a GPU worker, e.g. transformer training with `--worker-class gpu`. Leave it out otherwise. |
 | `sample_data` | `true` if `assets/input/` holds data to try the workflow with, otherwise `false`. |
 | `api_keys` | The external services the template needs API keys for, by provider name (e.g. `Google AI`, `TypeSafe`), from the secrets under "What you need to provide". Leave it out if there are none. |
+| `link` | A related article, shown on the template's page in the directory: `title`, a one-sentence `description`, a `tag` such as `Blog Post` or `Case Study`, and the `url`. Leave it out if there is none. |
 
 Format with 2-space indentation and a trailing newline.
 

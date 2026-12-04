@@ -75,7 +75,13 @@
     "url": "https://github.com/explosion/ellf-templates/tree/main/create-ner-data",
     "author": "Explosion",
     "gpu": true,
-    "sample_data": false
+    "sample_data": false,
+    "link": {
+      "title": "Quickly creating NER data with Vibe NLP",
+      "description": "How to use this template to cheaply acquire high-quality NER data with open-weight models",
+      "tag": "Blog Post",
+      "url": "https://explosion.ai/blog/agent-consensus-ner"
+    }
   },
   {
     "name": "ner-jackknifing",
@@ -97,7 +103,13 @@
     },
     "url": "https://github.com/explosion/ellf-templates/tree/main/ner-jackknifing",
     "author": "Explosion",
-    "sample_data": false
+    "sample_data": false,
+    "link": {
+      "title": "How Balo builds on-device PII anonymization with Ellf and Prodigy",
+      "description": "Using this template, Balo significantly improved their corpus and models for legal text",
+      "tag": "Case Study",
+      "url": "https://explosion.ai/blog/balo-pii-anonymization"
+    }
   },
   {
     "name": "knowledge-graph",
