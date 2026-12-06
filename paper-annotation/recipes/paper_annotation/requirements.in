@@ -1,0 +1,6 @@
+# Runtime requirements of the recipes, installed into the image when you
+# publish. The base image already provides ellf-recipes-sdk, Prodigy, spaCy
+# and their dependencies at fixed versions, so list only extra packages your
+# recipes import.
+opencv-python-headless>=4.8
+pymupdf>=1.24

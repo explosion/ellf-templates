@@ -246,5 +246,33 @@
     "author": "Explosion",
     "gpu": true,
     "sample_data": true
+  },
+  {
+    "name": "paper-annotation",
+    "title": "Span Annotation with Paper and Highlighter Pens",
+    "description": "Annotate named entities on paper with colored highlighter pens, one color per label. A script prints your texts with corner markers and QR codes, an action reads the highlights from photos or scans with computer vision and the printed layout, without OCR, and a Gemini agent and people review each text with its scan in Prodigy.",
+    "tags": [
+      "Named Entity Recognition",
+      "Images",
+      "PDFs",
+      "Automatic Annotation",
+      "Google",
+      "Gemini",
+      "OpenCV"
+    ],
+    "counts": {
+      "tasks": 1,
+      "actions": 1,
+      "agents": 1,
+      "services": 0,
+      "recipes": 3,
+      "plans": 1
+    },
+    "url": "https://github.com/explosion/ellf-templates/tree/main/paper-annotation",
+    "author": "Explosion",
+    "sample_data": true,
+    "api_keys": [
+      "Google AI"
+    ]
   }
 ]

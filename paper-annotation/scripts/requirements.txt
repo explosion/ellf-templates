@@ -1,0 +1,7 @@
+# For scripts/generate_pdfs.py
+reportlab>=4.0
+opencv-python-headless>=4.8
+# For scripts/simulate_scans.py and scripts/benchmark_review_agent.py
+pymupdf>=1.24
+# scripts/benchmark_review_agent.py also needs the recipe package and spaCy:
+# pip install -e recipes/paper_annotation spacy httpx
