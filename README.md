@@ -109,6 +109,16 @@ Train a named entity recognizer that finds food ingredients in cooking comments 
 | :---: | :---: | :---: | :---: | :---: | :---: |
 | 2 | 2 | 1 | 1 | ✓ | ✓ |
 
+### [Span Annotation with Paper and Highlighter Pens](paper-annotation)
+
+Annotate named entities on paper with colored highlighter pens, one color per label. A script prints your texts with corner markers and QR codes, an action reads the highlights from photos or scans with computer vision and the printed layout, without OCR, and a Gemini agent and people review each text with its scan in Prodigy.
+
+**Tags:** Named Entity Recognition, Images, Automatic Annotation, Google, Gemini
+
+| Tasks | Actions | Agents | Custom recipes | Plans | Sample data | API keys |
+| :---: | :---: | :---: | :---: | :---: | :---: | --- |
+| 1 | 1 | 1 | 3 | 1 | ✓ | Google AI |
+
 ---
 
 _The list is kept in sync with [`templates.json`](templates.json), the source of truth for template metadata._
