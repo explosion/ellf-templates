@@ -25,6 +25,8 @@ Evaluate moving an LLM-based classifier to Jev, which answers with calibrated pr
 
 **Tags:** Text Classification, Evaluation, Jev
 
+**Link:** [How Popp is saving 76% in token costs with Ellf and Jev](https://explosion.ai/blog/popp-llms-jev) &middot; Using this template, Popp made their NLP pipelines more accurate, faster and cheaper
+
 | Tasks | Actions | Plans | API keys |
 | :---: | :---: | :---: | --- |
 | 2 | 3 | 1 | TypeSafe |
@@ -45,6 +47,8 @@ Annotate texts with named entities using a panel of open-weight LLMs on your own
 
 **Tags:** Named Entity Recognition, LLM Distillation, Automatic Annotation, spaCy, Ollama, Google, Gemma, gpt-oss, Mistral
 
+**Link:** [Quickly creating NER data with Vibe NLP](https://explosion.ai/blog/agent-consensus-ner) &middot; How to use this template to cheaply acquire high-quality NER data with open-weight models
+
 | Tasks | Actions | Services | Plans | GPU |
 | :---: | :---: | :---: | :---: | :---: |
 | 2 | 11 | 1 | 1 | ✓ |
@@ -54,6 +58,8 @@ Annotate texts with named entities using a panel of open-weight LLMs on your own
 Find the errors in a large set of named entity annotations by checking every text against a model that never saw it. The annotations are split into folds, a model per fold trains on the others as parallel jobs and predicts the fold it didn't see, and a review shows only the texts where the prediction and the annotation disagree, round after round until the data is in good shape, before training the final model on the corrected annotations.
 
 **Tags:** Named Entity Recognition, Evaluation, Model Training, spaCy
+
+**Link:** [How Balo builds on-device PII anonymization with Ellf and Prodigy](https://explosion.ai/blog/balo-pii-anonymization) &middot; Using this template, Balo significantly improved their corpus and models for legal text
 
 | Tasks | Actions | Services | Custom recipes | Plans |
 | :---: | :---: | :---: | :---: | :---: |
@@ -84,6 +90,8 @@ Find out whether Jev is good enough to route IT support tickets to the right tec
 Extract products, features, error codes, versions and integrations from customer support tickets and route each ticket to the right queue. An LLM drafts the entity annotations, people curate them, a pretrained pipeline suggests the generic entity types, and the passes are adjudicated into a gold set that trains a custom spaCy NER pipeline and a separate routing classifier.
 
 **Tags:** Information Extraction, Text Classification, LLM Distillation, Automatic Annotation, Evaluation, spaCy, Google, Gemini
+
+**Link:** [Support Ticket Insights: Custom NLP with Claude Code and agents](https://www.youtube.com/watch?v=WvlUl5c9-zM&list=PLLU8Ghv6hhVA&index=2) &middot; How to turn an LLM prototype into a fast, cheap and fully private NLP component
 
 | Tasks | Actions | Agents | Services | Plans | Sample data | API keys |
 | :---: | :---: | :---: | :---: | :---: | :---: | --- |

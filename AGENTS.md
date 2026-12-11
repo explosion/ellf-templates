@@ -24,7 +24,7 @@ A JSON list with one object per template, in the same order as the README, with 
 | `gpu` | `true` if a job in the template can run on a GPU worker, e.g. transformer training with `--worker-class gpu`. Leave it out otherwise. |
 | `sample_data` | `true` if `assets/input/` holds data to try the workflow with, otherwise `false`. |
 | `api_keys` | The external services the template needs API keys for, by provider name (e.g. `Google AI`, `TypeSafe`), from the secrets under "What you need to provide". Leave it out if there are none. |
-| `link` | A related article, shown on the template's page in the directory: `title`, a one-sentence `description`, a `tag` such as `Blog Post` or `Case Study`, and the `url`. Leave it out if there is none. |
+| `link` | A related article or video, shown on the template's page in the directory and in the README list: `title`, a one-sentence `description`, a `tag` such as `Blog Post` or `Case Study` (or an `icon` such as `youtube` for a video), and the `url`. Leave it out if there is none. |
 
 Format with 2-space indentation and a trailing newline.
 
@@ -39,12 +39,15 @@ Add or update the template's entry under "## Templates", in the same order as `t
 
 **Tags:** Text Classification, Evaluation, Jev, Google, Gemini
 
+**Link:** [<link title>](<link url>) &middot; <link description>
+
 | Tasks | Actions | Agents | Plans | Sample data | API keys |
 | :---: | :---: | :---: | :---: | :---: | --- |
 | 9 | 3 | 1 | 4 | ✓ | Google AI, TypeSafe |
 ```
 
 - **Tags:** `tags`, comma-separated, as plain text.
+- **Link:** only if the template has a `link`: its `title` as the link text, its `url`, then `&middot;` and its `description`. Leave the line out otherwise.
 - The table has a column for each non-zero count, in the order Tasks, Actions, Agents, Services, Custom recipes (`recipes`), Plans.
 - Then GPU, with ✓ if `gpu` is true, Sample data, with ✓ if `sample_data` is true, and API keys, with `api_keys` comma-separated. Leave any of these columns out if it would be empty.
 
