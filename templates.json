@@ -273,6 +273,12 @@
     "sample_data": true,
     "api_keys": [
       "Google AI"
-    ]
+    ],
+    "link": {
+      "title": "Creating NLP training data with highlighter pens",
+      "description": "Building a custom annotation tool for paper documents with Ellf and Claude Code",
+      "url": "https://www.youtube.com/watch?v=81raLsPzcos&list=PLLU8Ghv6hhVA",
+      "icon": "youtube"
+    }
   }
 ]

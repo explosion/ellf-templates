@@ -123,6 +123,8 @@ Annotate named entities on paper with colored highlighter pens, one color per la
 
 **Tags:** Named Entity Recognition, Images, PDFs, Automatic Annotation, Google, Gemini, OpenCV
 
+**Link:** [Creating NLP training data with highlighter pens](https://www.youtube.com/watch?v=81raLsPzcos&list=PLLU8Ghv6hhVA) &middot; Building a custom annotation tool for paper documents with Ellf and Claude Code
+
 | Tasks | Actions | Agents | Custom recipes | Plans | Sample data | API keys |
 | :---: | :---: | :---: | :---: | :---: | :---: | --- |
 | 1 | 1 | 1 | 3 | 1 | ✓ | Google AI |
