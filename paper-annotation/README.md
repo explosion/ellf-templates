@@ -2,6 +2,8 @@
 
 Annotate named entities on paper with colored highlighter pens. A script prints your texts as PDFs with corner markers and a QR code on every page. You highlight each label in its own color, scan or photograph the pages, and an action reads the highlights back into a named entity dataset, with computer vision and the printed layout, so it needs no OCR or model. A Gemini agent then compares each text with its scan and fixes what the reading got wrong, and you can review the results in Prodigy with the scan under each text.
 
+You can also print **pre-highlighted entities** to correct, such as a model's predictions, like `ner.correct` on paper: annotators cross out wrong ones with a pen and highlight what's missing. See [Correcting pre-highlighted entities](#correcting-pre-highlighted-entities). Without it, the workflow is as described here.
+
 *Exported from [Ellf](https://ellf.ai) on 2026-12-06. Import it with the
 [`/ellf-template`](https://ellf.ai/docs/modules#template) skill, or set it up by hand
 with the commands below.*
@@ -13,9 +15,9 @@ with the commands below.*
 1. **Print**: [`scripts/generate_pdfs.py`](scripts/generate_pdfs.py) lays out your texts on A4 or Letter pages with wide line spacing for the pens. Next to the PDF, it writes a `.layout.json` file with the position of every printed character. Each page has:
    - four ArUco markers in its corners, to straighten a photo of it
    - a QR code with its page ID, so the scans can be in any order
-   - a legend of the labels and their pen colors, with optional boxes to calibrate the colors
+   - a legend of the labels, each with an empty box to swipe its pen through. The pages don't name any colors, so annotators can use whatever pens they have, one color per label
    - a footer that maps the numbered texts to their `meta`
-2. **Highlight**: mark each name with the pen of its label.
+2. **Highlight**: swipe each label's pen through its box once, then mark each name with the pen of its label.
 3. **Scan**: photos from a phone or a scanner app work, and so do flatbed scans and multi-page PDFs.
 4. **Read the scans** (action `Read scans`): straightens each page with its markers and identifies it by its QR code. It then measures how much of each printed character is covered by each pen's color, relative to the paper around it, so shadows and warm light don't matter. Words that are mostly highlighted become spans, aligned to spaCy tokens. It trims pen strokes that ran over into the next word or onto punctuation and drops possessive `'s`. This takes a second or two per page, on CPU. The examples are saved as annotations by `paper-scan`, with a crop of the scan for review.
 5. **Review** (task `Review scans`): the spans read from the scan are pre-highlighted in the colors of your pens, with the scan of the text underneath. The `Scan review agent` checks each text against its scan with a Gemini model. People can review alongside it or after it.
@@ -65,7 +67,7 @@ flowchart LR
   {"text": "Intel Shrinks Transistor Size By 30 pinkUZI writes \"Intel will announce that it has crammed 500 million transistors on to a single memory chip, shrinking them in size by 30.", "meta": {"source": "ag_news", "split": "test", "row": 910}}
   ```
 
-- **Labels and pen colors** ([`assets/labels.json`](assets/labels.json)): a label scheme with the color of each label's highlighter in its `meta`. Update it with your own labels and pens. Each label needs a color of its own, and colors with clearly different hues work best: yellow, pink, blue and green, for example, rather than yellow and orange. The definitions are shown to the review agent and, as tooltips, to people.
+- **Labels and pen colors** ([`assets/labels.json`](assets/labels.json)): a label scheme with the color of each label's highlighter in its `meta`. Update it with your own labels and pens. The colors are only used when the scans are read and reviewed: the printing script only needs the labels, so you can print first and decide on the pens later. Each label needs a color of its own, and colors with clearly different hues work best: yellow, pink, blue and green, for example, rather than yellow and orange. The definitions are shown to the review agent and, as tooltips, to people.
 
   | Label | Highlighter | Covers |
   |---|---|---|
@@ -78,19 +80,20 @@ flowchart LR
   {"PERSON": {"description": "People, ...", "meta": {"color": "yellow"}}}
   ```
 
-  Colors can be `yellow`, `orange`, `pink`, `red`, `purple`, `blue`, `green` or a hex code. With unusual pens, swipe each one through its box in the page header: the action then reads the colors from the page.
+  Colors can be `yellow`, `orange`, `pink`, `red`, `purple`, `blue`, `green` or a hex code. They tell the action which color stands for which label. The boxes swiped on the pages then calibrate them to the pens that were really used, so a rough name is enough, even for unusual pens. Without filled-in boxes, the action uses the colors as given.
 - **Scans** (`highlighter-scans`): photos or scans of the highlighted pages, as JPEG, PNG or PDF files, in one folder with the `.layout.json` file of the printed PDF. Each photo needs to show the whole page with its four corner markers. The sample in [`assets/input/highlighter-scans`](assets/input/highlighter-scans) is one highlighted page (5 texts) scanned with a phone's scanner app, with the layout file of its batch: the first 20 sample texts, printed with the script's defaults. Try the workflow with it, then replace it with your own scans.
 - **Gemini API key** for the review agent, as the secret `GEMINI_API_KEY`: never included; create it with `ellf secrets create`.
 
 ## Customize
 
-- **Page layout**: `scripts/generate_pdfs.py --font-size 14 --line-height 2.2 --page-size letter`. Keep the line height at 1.8 or more, so strokes on one line don't reach the next. `--font` takes a built-in PDF font or the path to a `.ttf` file. `--no-swatches` leaves out the calibration boxes.
+- **Page layout**: `scripts/generate_pdfs.py --font-size 14 --line-height 2.2 --page-size letter`. Keep the line height at 1.8 or more, so strokes on one line don't reach the next. `--font` takes a built-in PDF font or the path to a `.ttf` file. `--no-swatches` leaves out the calibration boxes. `--labels` also takes a comma-separated list, like `--labels PERSON,ORG,PRODUCT,GPE`.
 - **Batches**: `--max-docs 20 --start 20 --name news-2` prints the next 20 texts. Every batch gets its own ID and layout file, and the action reads any number of them at once.
 - **Long texts**: `--paragraphs` on the action makes one example per paragraph, each with its own crop of the scan.
 - **Reading thresholds**: the action's advanced settings set how much of a word has to be highlighted (`--token-coverage`), how much of the space between two words for them to be one span (`--gap-coverage`), and how colorful a pixel has to be to count (`--min-chroma`).
 - **The scan in the task**: `--no-hide-scan` shows it under every text. Leave it out to fold the scan away under "Show the scan", for texts that are easy to check without it.
 - **The agent's role**: by default it keeps what was highlighted on paper and only fixes how it was read. With `--correct-annotator`, it also corrects the annotator against the label definitions.
 - **The agent's model**: `--model` takes any Gemini model that reads images. Compare models on your own scans with [`scripts/benchmark_review_agent.py`](scripts/benchmark_review_agent.py) first.
+- **Pre-highlighted entities**: `--spans` on the script prints the spans in your input as suggestions to correct. See [below](#correcting-pre-highlighted-entities).
 
 ### Pages you didn't print with the script
 
@@ -102,16 +105,45 @@ The recipes rely on the script's pages: the markers to straighten a photo, the Q
 
 Highlights change how text looks to OCR, so run it on the page before you mark it, or check that the highlighted words come out right. The agent is worth more here, since OCR and the page outline add errors the printed layout avoids.
 
-### Correcting annotations on paper
+### Correcting pre-highlighted entities
 
-The workflow starts from blank pages, but it can also print suggestions to correct, such as a model's predictions or an earlier round of annotations, like `ner.correct` on paper. Annotators then cross out what's wrong and highlight what's missing. Crossing out also lets them take back their own highlights.
+Instead of blank pages, you can print suggestions to correct, such as a model's predictions or an earlier round of annotations. Annotators leave the correct ones alone, cross out wrong ones with a pen and highlight what's missing, which is often quicker than highlighting everything. The rest of the workflow stays the same: the action, task and agent notice from the layout file that suggestions were printed.
 
-1. **Print the suggestions**: let [`generate_pdfs.py`](scripts/generate_pdfs.py) read `spans` from the input JSONL, in Prodigy's format, and draw each one so it can't be mistaken for a pen: a thin gray box around the words with the label in small type above it. Store the spans per text in the layout file, so the action knows what was printed.
-2. **Mark the corrections**: leave a correct span as it is. Cross out a wrong one, or a highlight made by mistake, with a fine pen in a color no label uses, such as red. For a wrong label, cross out the span and highlight it in the right color. Highlight missing names as usual.
-3. **Read the corrections**: add the crossing-out pen to `PenColors` in [`scan.py`](recipes/paper_annotation/paper_annotation/scan.py) as a color that removes instead of labels, with its own coverage threshold: a line through the words covers far less of them than a highlight. The spans of a text are then the printed ones, minus those crossed out, plus the highlights, with a highlight over a printed span changing its label. Keep the printed spans in the example's `meta`, so the review can show what changed.
-4. **Review**: the task works as it is. Add a line to the agent's prompt in [`agent.py`](recipes/paper_annotation/paper_annotation/recipes/agent.py) that gray boxes are printed suggestions and red lines remove a span or highlight, so it reads the scan the same way.
+1. **Get the suggestions** as JSONL with `text` and `spans` in Prodigy's format, one text per line. The script also reads rows exported with `ellf datasets export`. To make them locally with spaCy's `en_core_web_sm`, run [`scripts/predict_spans_example.py`](scripts/predict_spans_example.py): it keeps the entities whose label is in your scheme and leaves out the rest, like DATE, with `--model` for another pipeline:
 
-A crossing-out line is thinner than a highlight and easier to miss, so check a few scans by hand before relying on the reading.
+   ```bash
+   python -m spacy download en_core_web_sm
+   python scripts/predict_spans_example.py assets/input/ag-news-sci-tech-500-1.0.0.jsonl output/predictions.jsonl --labels assets/labels.json --max-docs 20
+   ```
+
+   To make them with a model in Ellf, run the built-in `spacy_annotate` action with a spaCy pipeline, or `llm_annotate` with an LLM, on your texts, then export the result. Map the model's labels to the labels of your scheme first: every span needs a label from `labels.json`.
+
+   ```json
+   {"text": "Lockheed Martin Corp. on Monday announced ...", "spans": [{"start": 0, "end": 21, "label": "ORG"}], "meta": {"row": 7268}}
+   ```
+
+2. **Print** with `--spans`:
+
+   ```bash
+   python scripts/generate_pdfs.py output/predictions.jsonl output --labels assets/labels.json --max-docs 20 --name corrections-1 --spans
+   ```
+
+   Each suggestion is printed as a thin gray bracket above its words, with ticks at its boundaries and the label at its start. It's gray and black only, so the pages print in black-and-white draft mode, and the brackets can't be mistaken for highlighter ink. The page header says "Pre-highlighted", and the footer explains how to correct. The legend has an extra "Cross out" box for the crossing-out pen. Without `--spans`, spans in the input are ignored and the pages are the same as for the main workflow.
+
+3. **Correct on paper**:
+   - **Correct suggestion**: leave it.
+   - **Before you start**: draw a line with your crossing-out pen in the "Cross out" box, and swipe the highlighters through their boxes as usual.
+   - **Wrong suggestion**: cross it out with a ballpoint or fineliner in a color none of your highlighters have, like red. A small X on its label is enough; a line through the words works too.
+   - **Wrong label or boundaries**: highlight the right words in the right color, over the suggestion. A highlight over a suggestion replaces it, whether its label is crossed out or not. Don't draw a line through the highlighted words: that crosses out the highlight.
+   - **Missing name**: highlight it as usual.
+   - **Highlight by mistake**: cross it out with an X over it, a bit bigger than the highlight so its ends stick out. It's dropped.
+   - **Text to skip**: cross out the whole text with a big X over its lines. It's saved with the answer `ignore`, and the review task leaves it out.
+
+4. **Read, review and check** as in the main workflow, with the same commands. For each text, `Read scans` keeps the suggestions that weren't crossed out or highlighted over, and adds the highlights. Its log counts the suggestions kept, crossed out and changed, the highlights crossed out and the texts skipped. Each example has the printed suggestions in `printed_spans` and a summary in `meta.corrections`, like "3 kept, 1 crossed out, 1 changed, 2 added, 1 highlights crossed out". A text crossed out as a whole has `"answer": "ignore"` and `meta.crossed_out`. The review task adds a section on pre-highlighted texts to its instructions, and the agent is told what was printed and how it was corrected, so it can check the crossing out too.
+
+The printed pages don't name the pen's color: the action reads it from the "Cross out" box. A pen line is much darker than a highlighter, so the pen can even have a highlighter's hue, but a clearly different color is safest. If no page has the box marked, the action uses `--strike-color` (default `red`; `blue`, `green`, `purple` or a hex code), and it warns if the pen is close in color to one of your highlighters. `--strike-coverage` on the action sets how much of a suggestion a line through its words has to cross to remove it (default 0.3). The pen can't be seen on top of a highlighter, so an X over a highlight is read from the ends that stick out; with a pen close in color to a highlighter, like red and pink, X's over that highlighter's highlights are the easiest to miss. A short or faint line is easier to miss than a highlight, so check a few scans by hand at first: `python -m paper_annotation.scan <layout> <scans> --labels assets/labels.json --debug debug/` lists what was crossed out per text, and marks the pen's pixels black in the debug images.
+
+On pages without suggestions, the pen isn't read: crossing out a highlight there doesn't remove it, so correct it in the review task.
 
 ## Setup
 
@@ -182,8 +214,10 @@ ellf actions create paper_scans_read --name "Read scans" --dataset "paper_scans"
 | `--layout` | | an asset with the layout files, if they aren't in the scans asset |
 | `--lang` | en | the language of the texts, for spaCy's tokenizer |
 | `--paragraphs` | | one example per paragraph |
+| `--strike-coverage` | 0.3 | for [pre-highlighted pages](#correcting-pre-highlighted-entities): how much of a suggestion a pen line has to cross to remove it |
+| `--strike-color` | red | for pre-highlighted pages: the crossing-out pen's color, only used if its "Cross out" box wasn't marked |
 
-Its log lists every scan with the page it shows, how many markers it found and the pens calibrated on it, and then the spans per label.
+Its log lists every scan with the page it shows, how many markers it found and the pens calibrated on it, including the crossing-out pen, and then the spans per label.
 
 ## Tasks
 
@@ -240,8 +274,9 @@ Local scripts for the steps outside Ellf. Install their requirements with `pip i
 
 | Script | What it does |
 |---|---|
-| [`generate_pdfs.py`](scripts/generate_pdfs.py) | Prints texts as PDF pages with markers, QR codes and a pen legend, and writes the layout file |
-| [`simulate_scans.py`](scripts/simulate_scans.py) | Makes simulated photos of highlighted pages, with the correct spans, to test the reading without printing |
+| [`generate_pdfs.py`](scripts/generate_pdfs.py) | Prints texts as PDF pages with markers, QR codes and a legend of the labels with boxes for the pens, and writes the layout file. Needs no pen colors. With `--spans`, prints the input's spans as suggestions to correct |
+| [`predict_spans_example.py`](scripts/predict_spans_example.py) | Adds a spaCy pipeline's entities (default `en_core_web_sm`) to your texts as spans, keeping the labels in your scheme, to print as suggestions with `generate_pdfs.py --spans` |
+| [`simulate_scans.py`](scripts/simulate_scans.py) | Makes simulated photos of highlighted pages, with the correct spans, to test the reading without printing. For pre-highlighted pages, it also crosses out and highlights over some suggestions, with `--strike-color` |
 | [`benchmark_review_agent.py`](scripts/benchmark_review_agent.py) | Compares Gemini models as the review agent on your scans: correct texts kept and planted reading errors fixed, time and tokens per text. Needs the recipe package installed and a Gemini API key |
 
 ## Next steps
@@ -251,4 +286,4 @@ Local scripts for the steps outside Ellf. Install their requirements with `pip i
 
 ---
 
-*Exported: 2026-12-06T08:45:49Z &middot; Template format: 1 &middot; Ellf CLI: 26.0.8 &middot; Recipe packages: paper-annotation 0.1.1 &middot; Exported with: Claude Code 2.1.337 (claude-opus-5-5)*
+*Exported: 2026-12-06T08:45:49Z &middot; Template format: 1 &middot; Ellf CLI: 26.0.8 &middot; Recipe packages: paper-annotation 0.2.0 &middot; Exported with: Claude Code 2.1.337 (claude-opus-5-5)*

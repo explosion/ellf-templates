@@ -4,11 +4,13 @@
 Let people annotate named entities on paper with highlighter pens, one color per label, and turn scans of the pages into a reviewed NER dataset in @@Projects/Paper Annotation@@ that can train or evaluate models.
 
 ## Pipeline Overview
-1. **Print** (`scripts/generate_pdfs.py`, local): texts → PDF with ArUco corner markers, a page-ID QR code, a pen legend with optional calibration boxes, and a `.layout.json` with every character's position.
+1. **Print** (`scripts/generate_pdfs.py`, local): texts → PDF with ArUco corner markers, a page-ID QR code, a legend of the labels with a box per label for its pen (no colors printed: they're set in step 3), and a `.layout.json` with every character's position.
 2. **Highlight and scan** (people): phone photos, scanner apps or flatbed scans, in any order.
 3. **Read scans** (@@Actions/Read scans@@, recipe `paper_scans_read`): computer vision, no model and no OCR. It straightens each page with its markers, reads the page ID, normalizes the paper color, and classifies each pixel's hue against the pens. Per-character coverage becomes token spans (spaCy tokens) and is trimmed for pen overshoot. Output: @@Datasets/paper_scans@@, annotations by `paper-scan` with a crop of the scan per text.
 4. **Review** (@@Tasks/Review scans@@, recipe `paper_scans_review`): `ner_manual` with the scan crop under the text. Labels are in the pens' colors, and the instructions are generated from the label scheme. Answers go to @@Datasets/paper_reviewed@@.
 5. **Agent review** (@@Agents/Scan review agent@@, recipe `paper_scans_agent`): Gemini with the scan crop, text and spans. It fixes reading errors and by default keeps the annotator's decisions.
+
+**Optional: correcting pre-highlighted entities.** With `--spans`, step 1 prints the input's spans (Prodigy format, e.g. from `scripts/predict_spans_example.py` with spaCy's `en_core_web_sm`, or a dataset export from the built-in `spacy_annotate` or `llm_annotate` actions) as gray brackets with the label above the words, b/w-printable, and records them in the layout file; the legend gets a "Cross out" box for the crossing-out pen. Annotators cross out wrong suggestions with a pen in a color none of the highlighters have, usually an X on the label, and highlight missing names; a highlight over a suggestion replaces it. An X over a highlight drops it, and a big X over a whole text saves it with the answer `ignore`, left out of the review. Step 3 keeps suggestions that weren't crossed out or highlighted over and stores them in `printed_spans`, with a summary in `meta.corrections`; steps 4 and 5 add instructions for pre-highlighted texts. Without `--spans` nothing changes.
 
 ## Data Strategy
 - Texts to print: they stay local and only reach the cluster inside the layout file. The template's sample is 500 short AG News science and technology texts (median 225 characters), about 5 per A4 page at 13 pt with double line height.
@@ -21,6 +23,7 @@ Let people annotate named entities on paper with highlighter pens, one color per
 
 ## Evaluation Strategy
 - **Reading accuracy**: exact-match span precision, recall and F-score of @@Datasets/paper_scans@@ against a hand-checked sample. The errors to expect are names next to each other in the same color whose strokes touch (read as one span), strokes over a hyphen joining two names, and very faint strokes.
+- **Corrections of pre-highlighted pages**: check by hand what was read as crossed out on a few scans (`python -m paper_annotation.scan <layout> <scans> --labels labels.json --debug debug/` lists it per text). A pen close in color to a highlighter, like red and pink, makes X's over that highlighter's highlights the easiest to miss.
 - **Agent**: compare @@Datasets/paper_reviewed@@ with the hand-checked sample. `scripts/benchmark_review_agent.py` plants reading errors in correct spans (overshoot, stopping short, a missed highlight, a wrong color) and measures how many a model fixes and how many correct texts it leaves alone, to compare models before a larger batch.
 
 ## Roadmap
