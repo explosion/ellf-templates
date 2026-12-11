@@ -7,8 +7,8 @@ read (correct, so they should come back unchanged) and once with one planted
 reading error (pen overshoot onto the next word, a stroke stopping short, a
 missed highlight or a wrong color), which it should fix.
 
-    python scripts/benchmark_review_agent.py assets/input/highlighter-scans \
-        assets/input/highlighter-scans --labels assets/labels.json \
+    python scripts/benchmark_review_agent.py assets/input/scans \
+        assets/input/scans --labels assets/labels.json \
         --models gemini-3.5-flash-lite gemini-3.8-flash
 
 The spans read from the scans are taken as correct, so check them first, or

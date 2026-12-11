@@ -48,7 +48,7 @@ flowchart LR
 | Project | project | Paper Annotation | user picks name | [below](#project) |
 | Texts to print | local file | `ag-news-sci-tech-500-1.0.0.jsonl` | template sample or user | [assets/input/ag-news-sci-tech-500-1.0.0.jsonl](assets/input/ag-news-sci-tech-500-1.0.0.jsonl) |
 | Label scheme with pen colors | asset (`labels`) | highlighter-labels | template or user | [assets/labels.json](assets/labels.json) |
-| Scans and layout files | asset (`input`) | highlighter-scans | template sample or user | [assets/input/highlighter-scans](assets/input/highlighter-scans) |
+| Scans and layout files | asset (`input`) | highlighter-scans | template sample or user | [assets/input/scans](assets/input/scans) |
 | Gemini API key | secret | GEMINI_API_KEY | user | [What you need to provide](#what-you-need-to-provide) |
 | Custom recipes | package | paper-annotation | template | [recipes/paper_annotation](recipes/paper_annotation) |
 | Annotations read from the scans | dataset (`ner`) | paper_scans | created empty, filled by `Read scans` | [Datasets](#datasets) |
@@ -81,7 +81,9 @@ flowchart LR
   ```
 
   Colors can be `yellow`, `orange`, `pink`, `red`, `purple`, `blue`, `green` or a hex code. They tell the action which color stands for which label. The boxes swiped on the pages then calibrate them to the pens that were really used, so a rough name is enough, even for unusual pens. Without filled-in boxes, the action uses the colors as given.
-- **Scans** (`highlighter-scans`): photos or scans of the highlighted pages, as JPEG, PNG or PDF files, in one folder with the `.layout.json` file of the printed PDF. Each photo needs to show the whole page with its four corner markers. The sample in [`assets/input/highlighter-scans`](assets/input/highlighter-scans) is one highlighted page (5 texts) scanned with a phone's scanner app, with the layout file of its batch: the first 20 sample texts, printed with the script's defaults. Try the workflow with it, then replace it with your own scans.
+- **Scans** (`highlighter-scans`): photos or scans of the highlighted pages (JPEG, PNG or PDF), in one folder with the `.layout.json` file of each printed batch. Each one needs to show the whole page with its four corner markers. Keep the printed PDFs out of this folder: they'd be read as blank scans of the same pages. The sample in [`scans`](assets/input/scans) has two batches, scanned with a phone's scanner app:
+  - `news`: one highlighted page with 5 of the first 20 sample texts. The printed PDF is [`news.pdf`](assets/input/news.pdf), with all 4 pages; it's from before the legend dropped the color names.
+  - `corrections`: three [pre-highlighted](#correcting-pre-highlighted-entities) pages with the first 12 sample texts and `en_core_web_sm`'s predictions, corrected with highlighters and a red pen, including crossed-out highlights and a crossed-out text. The printed PDF is [`corrections.pdf`](assets/input/corrections.pdf).
 - **Gemini API key** for the review agent, as the secret `GEMINI_API_KEY`: never included; create it with `ellf secrets create`.
 
 ## Customize
@@ -156,7 +158,7 @@ pip install -r scripts/requirements.txt
 python scripts/generate_pdfs.py assets/input/ag-news-sci-tech-500-1.0.0.jsonl output --labels assets/labels.json --max-docs 20 --name news-1
 ```
 
-Print `output/news-1.pdf` at 100% scale, highlight it, then put your scans in a folder together with `output/news-1.layout.json`. To try the workflow first, skip this step and publish the sample in `assets/input/highlighter-scans`.
+Print `output/news-1.pdf` at 100% scale, highlight it, then put your scans in a folder together with `output/news-1.layout.json`. To try the workflow first, skip this step and publish the sample in `assets/input/scans`.
 
 To test changes to the reading without printing, [`scripts/simulate_scans.py`](scripts/simulate_scans.py) makes photos of highlighted pages, with the correct spans in `gold.jsonl`:
 
@@ -182,7 +184,7 @@ ellf publish code recipes/paper_annotation
 
 ```bash
 ellf publish data assets/labels.json --kind labels --name "highlighter-labels" --version 1.0.0
-ellf publish data assets/input/highlighter-scans --kind input --name "highlighter-scans" --version 1.0.0
+ellf publish data assets/input/scans --kind input --name "highlighter-scans" --version 1.0.0
 ellf secrets create GEMINI_API_KEY  # prompts for the key
 ```
 
