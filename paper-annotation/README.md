@@ -8,6 +8,9 @@ You can also print **pre-highlighted entities** to correct, such as a model's pr
 [`/ellf-template`](https://ellf.ai/docs/modules#template) skill, or set it up by hand
 with the commands below.*
 
+> 📺 **Watch the video:** [Creating NLP training data with highlighter pens](https://www.youtube.com/watch?v=81raLsPzcos)
+
+
 <img width="2050" height="750" alt="Photos of annotation and scanning" src="https://github.com/user-attachments/assets/3be7b29f-a8dd-4ea0-bd04-95afa89bb4ad" />
 
 ## How it works
