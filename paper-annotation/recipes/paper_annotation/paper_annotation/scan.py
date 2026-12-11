@@ -7,6 +7,19 @@ ArUco markers in the page corners, the page is identified by its QR code, and
 the color under each character is compared with the highlighter colors. Runs
 of tokens with the same color become spans.
 
+The printed pages don't name any colors. The label of each pen comes from the
+colors given here, and the box of each label on the page, if it was filled
+in, calibrates them to the pens that were really used.
+
+Pages printed with `--spans` show suggestions to correct. Their layout file
+has the printed spans, and the pages a box for the pen that crosses them out.
+Its color is read from that box, or else it's the strike color given here. A
+printed span stays unless it's crossed out (an X on its label, or a line
+through its words) or a highlight overlaps it; the highlights are added as
+usual, unless they're crossed out with the pen too. A text crossed out as a
+whole (a stroke down most of its lines) gets the answer "ignore". The pen
+can't be seen on top of a highlighter, so pen ink is only read around it.
+
 This module has no Ellf or Prodigy dependencies, so it can be run on its own to
 debug a scan:
 
@@ -46,6 +59,15 @@ DEFAULT_COLORS: dict[str, tuple[float, float, float]] = {
     "green": (0.6, 0.95, 0.5),
 }
 
+# How the ink of a ballpoint or fineliner looks: darker and stronger than a
+# highlighter. Used for the pen that crosses out printed suggestions.
+STRIKE_INK_COLORS: dict[str, tuple[float, float, float]] = {
+    "red": (0.8, 0.15, 0.2),
+    "blue": (0.15, 0.3, 0.75),
+    "green": (0.1, 0.55, 0.3),
+    "purple": (0.45, 0.2, 0.65),
+}
+
 
 @dataclass
 class Settings:
@@ -67,6 +89,40 @@ class Settings:
     gap_coverage: float = 0.2
     # Share of a calibration box that has to be filled in to use it
     swatch_coverage: float = 0.25
+    # Crossing out printed suggestions. A pen pixel is darker than this
+    # lightness (0-100); highlighter ink is lighter
+    strike_lightness: float = 65.0
+    # Max. difference in hue (degrees) to the crossing-out pen's color
+    strike_hue_diff: float = 35.0
+    # Share of a printed span's width that a line has to cross to remove it,
+    # and of a highlight's width to cancel it. Measured in the middle of the
+    # line (this share of its height from the top, to this share), so an X
+    # on a label above the line that touches the tops of letters doesn't count
+    strike_coverage: float = 0.3
+    strike_band: tuple[float, float] = (0.35, 0.85)
+    # A highlight is crossed out if there's this much pen ink (in pt²)
+    # around it: from this many pt above its line to this many pt below, but
+    # not on a printed label (that crosses out the suggestion). The pen
+    # can't be seen on top of a highlighter, so this is mostly the arms of
+    # an X that stick out
+    highlight_strike_area: float = 0.5
+    highlight_strike_band: tuple[float, float] = (9.0, 4.0)
+    # Share of a printed label's width that pen ink has to cover (above the
+    # line, where the label is) to cross out its suggestion
+    label_strike_coverage: float = 0.12
+    # A pen stroke through a whole text ignores it: a stroke this share of
+    # the text's height, over at least two lines (or, for a text of one
+    # line, this share of its width)
+    text_strike_height: float = 0.6
+    text_strike_width: float = 0.5
+
+
+# Printed suggestions (scripts/generate_pdfs.py): the bracket is this far
+# above the top of the line, and its label is in Helvetica of this size, at
+# the start of the span, either in the bracket or above it
+BRACKET_GAP, SPAN_LABEL_SIZE = 3.6, 5.5
+# Average width of an uppercase letter of the label, as a share of its size
+LABEL_CHAR_WIDTH = 0.68
 
 
 # --- Layout -----------------------------------------------------------------
@@ -82,6 +138,10 @@ class Layout:
     aruco_dict: str
     settings: dict[str, Any] = field(default_factory=dict)
     source: str = ""
+    # Printed with suggestions to correct: {"strike_swatch": true} if the
+    # pages have a box for the crossing-out pen (older layouts have
+    # {"strike_color": "red"}). The docs then have the printed "spans".
+    suggestions: Optional[dict[str, Any]] = None
 
     @property
     def line_height(self) -> float:
@@ -99,6 +159,7 @@ class Layout:
             aruco_dict=data.get("aruco_dict", "DICT_4X4_50"),
             settings=data.get("settings") or {},
             source=source,
+            suggestions=data.get("suggestions") or None,
         )
 
     @classmethod
@@ -345,8 +406,55 @@ class PenColors:
         return PenColors({**self.hues, **measured}, calibrated=set(measured))
 
 
+def strike_hue(color: str) -> float:
+    """The hue of a crossing-out pen, by color name or hex code."""
+    key = color.strip().lower()
+    if key in STRIKE_INK_COLORS:
+        return hue_of_rgb(STRIKE_INK_COLORS[key])[0]
+    if re.fullmatch(r"#?[0-9a-fA-F]{6}", key):
+        h = key.lstrip("#")
+        return hue_of_rgb(tuple(int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)))[0]
+    raise ValueError(f"Unknown crossing-out pen color '{color}'. Use one of {', '.join(STRIKE_INK_COLORS)} or a hex color.")
+
+
+def strike_name(hue: float) -> str:
+    """The name of the crossing-out pen color closest to a hue."""
+    return min(STRIKE_INK_COLORS, key=lambda name: abs((strike_hue(name) - hue + 180) % 360 - 180))
+
+
+def _strike_label(color: Optional[str], hue: float) -> str:
+    """A color name for the crossing-out pen, for messages and the review
+    instructions: the one given, or the closest one to a hex code."""
+    if color and color.strip().lower() in STRIKE_INK_COLORS:
+        return color.strip().lower()
+    return strike_name(hue)
+
+
+def close_strike_hues(hue: float, pens: PenColors, min_diff: float = 30.0) -> list[str]:
+    """Labels whose pen is close in hue to the crossing-out pen, so they're
+    harder to tell apart."""
+    return [label for label, h in pens.hues.items() if abs((h - hue + 180) % 360 - 180) < min_diff]
+
+
+def strike_mask(lab: np.ndarray, pens: PenColors, hue_deg: float, settings: Settings) -> np.ndarray:
+    """Pixels of the crossing-out pen: colorful, darker than a highlighter,
+    and closer in hue to the pen than to any highlighter. The black print
+    isn't colorful, and the edges of letters under a highlighter take the
+    highlighter's hue, so neither counts."""
+    L, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
+    hue = np.degrees(np.arctan2(b, a)) % 360
+    diff = np.abs((hue - hue_deg + 180) % 360 - 180)
+    mask = (np.hypot(a, b) >= settings.min_chroma) & (L < settings.strike_lightness) & (diff <= settings.strike_hue_diff)
+    for label_hue in pens.hues.values():
+        mask &= diff < np.abs((hue - label_hue + 180) % 360 - 180)
+    # Drop single specks of noise
+    mask = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    return mask.astype(bool)
+
+
 def classify_pixels(lab: np.ndarray, pens: PenColors, settings: Settings) -> tuple[np.ndarray, list[str]]:
-    """Label each pixel: -1 printed text, 0 paper, i + 1 the pen of labels[i]."""
+    """Label each pixel: -1 printed text, 0 paper, i + 1 the pen of labels[i].
+    read_page marks the crossing-out pen as -2."""
     labels = list(pens.hues)
     L, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
     chroma = np.hypot(a, b)
@@ -384,6 +492,26 @@ def measure_swatches(scan: PageScan, lab: np.ndarray, pens: PenColors, settings:
     return measured
 
 
+def measure_strike_swatch(scan: PageScan, lab: np.ndarray, settings: Settings) -> Optional[float]:
+    """The hue of the crossing-out pen in its box, if a line was drawn in it.
+    A pen line covers much less of the box than a highlighter, but it's
+    darker, so it's told apart from a highlighter swiped through by mistake."""
+    if not scan.page.get("strike_swatch"):
+        return None
+    x0, y0, x1, y1 = scan.page["strike_swatch"]
+    s, inset = scan.scale, 1.5
+    box = lab[int((y0 + inset) * s) : int((y1 - inset) * s), int((x0 + inset) * s) : int((x1 - inset) * s)]
+    if box.size == 0:
+        return None
+    chroma = np.hypot(box[..., 1], box[..., 2])
+    ink = (chroma >= settings.min_chroma) & (box[..., 0] < settings.strike_lightness)
+    if ink.sum() < 20 or ink.mean() < 0.02:
+        return None
+    a = float(np.median(box[..., 1][ink]))
+    b = float(np.median(box[..., 2][ink]))
+    return math.degrees(math.atan2(b, a)) % 360
+
+
 # --- Reading the highlights -------------------------------------------------
 
 
@@ -396,13 +524,38 @@ class DocCoverage:
     chars: dict[int, dict[str, float]] = field(default_factory=dict)
     # (page_id, [x0, y0, x1, y1]) of each block of the doc, for crops
     regions: list[tuple[str, list[float]]] = field(default_factory=list)
+    # char offset -> share of the character's width crossed by the
+    # crossing-out pen (only for pages with printed suggestions)
+    struck: dict[int, float] = field(default_factory=dict)
+    # (start, end, label) of a printed span -> share of its label's width
+    # crossed by the pen
+    label_struck: dict[tuple[int, int, str], float] = field(default_factory=dict)
+    # char offset -> pen ink (pt²) around the character, but not on a
+    # printed label, for crossed-out highlights
+    pen_ink: dict[int, float] = field(default_factory=dict)
+    # Whether a pen stroke goes through the whole text: it's ignored
+    crossed_out: bool = False
 
 
-def read_page(scan: PageScan, pens: PenColors, settings: Settings, coverage: dict[tuple[str, int], DocCoverage]) -> np.ndarray:
+def read_page(
+    scan: PageScan,
+    pens: PenColors,
+    settings: Settings,
+    coverage: dict[tuple[str, int], DocCoverage],
+    strike_hue_deg: Optional[float] = None,
+) -> np.ndarray:
     """Add the highlights of a straightened page to the coverage per doc.
-    Returns the pixel labels, for debugging."""
+    strike_hue_deg is the hue of the crossing-out pen, for pages with printed
+    suggestions. Returns the pixel labels, for debugging."""
     lab = to_lab(reflectance(scan.image, scan.scale, scan.layout.line_height))
     pixel_labels, labels = classify_pixels(lab, pens, settings)
+    strikes: Optional[np.ndarray] = None
+    if scan.layout.suggestions:
+        if strike_hue_deg is None:
+            strike_hue_deg = strike_hue(scan.layout.suggestions.get("strike_color") or "red")
+        strikes = strike_mask(lab, pens, strike_hue_deg, settings)
+        # A pen line is neither paper nor highlight
+        pixel_labels[strikes] = -2
     s = scan.scale
     n = len(labels)
     # Integral images per class for fast sums over character boxes
@@ -413,6 +566,19 @@ def read_page(scan: PageScan, pens: PenColors, settings: Settings, coverage: dic
         return float(integral[y1, x1] - integral[y0, x1] - integral[y1, x0] + integral[y0, x0])
 
     h, w = pixel_labels.shape
+
+    def char_boxes(line: dict[str, Any]) -> Iterator[tuple[int, int, int]]:
+        xs = line["x"]
+        for k in range(line["end"] - line["start"]):
+            cx0 = min(w - 1, max(0, int(round(xs[k] * s))))
+            cx1 = min(w, max(cx0 + 1, int(round(xs[k + 1] * s))))
+            yield line["start"] + k, cx0, cx1
+
+    def rows(top: float, bottom: float) -> tuple[int, int]:
+        y0 = min(h - 1, max(0, int(round(top * s))))
+        return y0, min(h, max(y0 + 1, int(round(bottom * s))))
+
+    # The highlights
     for block in scan.page["blocks"]:
         key = (scan.layout.batch, block["doc"])
         doc_cov = coverage.setdefault(key, DocCoverage(doc=block["doc"]))
@@ -422,20 +588,172 @@ def read_page(scan: PageScan, pens: PenColors, settings: Settings, coverage: dic
             x1 = max(line["x"][-1] for line in lines)
             doc_cov.regions.append((scan.page_id, [x0, lines[0]["top"], x1, lines[-1]["bottom"]]))
         for line in lines:
-            y0 = min(h - 1, max(0, int(round(line["top"] * s))))
-            y1 = min(h, max(y0 + 1, int(round(line["bottom"] * s))))
-            xs = line["x"]
-            for k in range(line["end"] - line["start"]):
-                cx0 = min(w - 1, max(0, int(round(xs[k] * s))))
-                cx1 = min(w, max(cx0 + 1, int(round(xs[k + 1] * s))))
+            y0, y1 = rows(line["top"], line["bottom"])
+            for i, cx0, cx1 in char_boxes(line):
                 area = box_sum(integrals[0], cx0, y0, cx1, y1)
                 if area <= 0:
-                    doc_cov.chars[line["start"] + k] = {}
+                    doc_cov.chars[i] = {}
                     continue
-                doc_cov.chars[line["start"] + k] = {
-                    label: box_sum(integrals[i + 1], cx0, y0, cx1, y1) / area for i, label in enumerate(labels)
-                }
+                doc_cov.chars[i] = {label: box_sum(integrals[j + 1], cx0, y0, cx1, y1) / area for j, label in enumerate(labels)}
+    if strikes is None:
+        return pixel_labels
+
+    # A stroke through a whole text, from all pen ink: a highlighter can
+    # break up the stroke, but can't make one over several lines
+    for block in scan.page["blocks"]:
+        if block["lines"] and text_struck(strikes, block["lines"], s, settings):
+            coverage[(scan.layout.batch, block["doc"])].crossed_out = True
+    # Under a highlighter with a color close to the pen's, the edges of the
+    # letters and of the stroke can look like pen ink: only use pen ink away
+    # from the characters highlighted with it
+    close = close_strike_hues(strike_hue_deg, pens, min_diff=settings.strike_hue_diff + 15)
+    if close:
+        strikes = strikes & ~highlighted_area(scan, coverage, s, settings, close)
+    # Pen ink that isn't on a printed label: for crossed-out highlights
+    off_labels = strikes.copy()
+    for block in scan.page["blocks"]:
+        doc = scan.layout.docs[block["doc"]]
+        for span in doc.get("spans") or []:
+            # An X on a label often reaches into the tops of the letters
+            box = label_box(doc["text"], span, block["lines"], s, h, w, margin=1.5, below=0.5)
+            if box is not None:
+                bx0, by0, bx1, by1 = box
+                off_labels[by0:by1, bx0:bx1] = False
+    band0, band1 = settings.strike_band
+    hb0, hb1 = settings.highlight_strike_band
+    for block in scan.page["blocks"]:
+        doc_cov = coverage[(scan.layout.batch, block["doc"])]
+        lines = block["lines"]
+        if not lines:
+            continue
+        doc = scan.layout.docs[block["doc"]]
+        for span in doc.get("spans") or []:
+            frac = label_strike(strikes, doc["text"], span, lines, s)
+            if frac is not None:
+                doc_cov.label_struck[(span["start"], span["end"], span["label"])] = frac
+        for line in lines:
+            lh = line["bottom"] - line["top"]
+            sy0, sy1 = rows(line["top"] + band0 * lh, line["top"] + band1 * lh)
+            py0, py1 = rows(line["top"] - hb0, line["bottom"] + hb1)
+            for i, cx0, cx1 in char_boxes(line):
+                # Columns with pen ink in the middle of the line: a line
+                # through the words crosses most of them, at any slant
+                doc_cov.struck[i] = float(strikes[sy0:sy1, cx0:cx1].any(axis=0).mean())
+                doc_cov.pen_ink[i] = float(off_labels[py0:py1, cx0:cx1].sum()) / (s * s)
     return pixel_labels
+
+
+def highlighted_area(
+    scan: PageScan, coverage: dict[tuple[str, int], DocCoverage], s: float, settings: Settings, labels: list[str]
+) -> np.ndarray:
+    """The boxes of the characters highlighted for these labels, with a
+    margin of 3 pt for the highlighter's stroke, and up to above the bracket
+    of a printed suggestion (a gray line under a highlighter can look like
+    pen ink)."""
+    h, w = scan.image.shape[:2]
+    area = np.zeros((h, w), dtype=bool)
+    m = 3.0
+    for block in scan.page["blocks"]:
+        cov = coverage[(scan.layout.batch, block["doc"])]
+        doc = scan.layout.docs[block["doc"]]
+        under_bracket = {i for span in doc.get("spans") or [] for i in range(span["start"], span["end"])}
+        for line in block["lines"]:
+            y1 = min(h, int(np.ceil((line["bottom"] + m) * s)))
+            for k in range(line["end"] - line["start"]):
+                if max((cov.chars.get(line["start"] + k, {}).get(label, 0.0) for label in labels), default=0.0) < settings.token_coverage:
+                    continue
+                above = BRACKET_GAP + 3.0 if line["start"] + k in under_bracket else m
+                y0 = max(0, int((line["top"] - above) * s))
+                x0 = max(0, int((line["x"][k] - m) * s))
+                x1 = min(w, int(np.ceil((line["x"][k + 1] + m) * s)))
+                area[y0:y1, x0:x1] = True
+    return area
+
+
+def label_strike(strikes: np.ndarray, text: str, span: dict[str, Any], lines: list[dict[str, Any]], s: float) -> Optional[float]:
+    """Share of the printed label of a suggestion that pen ink crosses, in
+    the space above the line where the label and bracket are. None if the
+    span doesn't start on these lines."""
+    h, w = strikes.shape
+    box = label_box(text, span, lines, s, h, w)
+    if box is None:
+        return None
+    cx0, cy0, cx1, cy1 = box
+    return float(strikes[cy0:cy1, cx0:cx1].any(axis=0).mean())
+
+
+def label_box(
+    text: str,
+    span: dict[str, Any],
+    lines: list[dict[str, Any]],
+    s: float,
+    h: int,
+    w: int,
+    margin: float = 0.0,
+    below: float = 0.0,
+) -> Optional[tuple[int, int, int, int]]:
+    """The pixel box (x0, y0, x1, y1) of a printed suggestion's label and
+    the start of its bracket, above the line (and this share of the line's
+    height into it), or None if the span doesn't start on these lines."""
+    start = span["start"]
+    while start < span["end"] and text[start].isspace():
+        start += 1
+    line = next((ln for ln in lines if ln["start"] <= start < ln["end"]), None)
+    if line is None:
+        return None
+    x0 = line["x"][start - line["start"]]
+    label_w = len(span["label"]) * SPAN_LABEL_SIZE * LABEL_CHAR_WIDTH
+    # The label is either in the bracket (from x0 + 3) or above it (from x0)
+    rx0, rx1 = x0 - 1.0 - margin, x0 + 3.0 + label_w + 1.0 + margin
+    ry0 = line["top"] - BRACKET_GAP - SPAN_LABEL_SIZE * 1.1 - margin
+    ry1 = line["top"] + max(margin, below * (line["bottom"] - line["top"]))
+    cx0, cx1 = max(0, int(round(rx0 * s))), min(w, int(round(rx1 * s)))
+    cy0, cy1 = max(0, int(round(ry0 * s))), min(h, int(round(ry1 * s)))
+    if cx1 <= cx0 or cy1 <= cy0:
+        return None
+    return cx0, cy0, cx1, cy1
+
+
+def text_struck(strikes: np.ndarray, lines: list[dict[str, Any]], s: float, settings: Settings) -> bool:
+    """Whether a pen stroke goes through the whole block of text: a stroke
+    down most of its lines (a big X or a diagonal), or across most of a text
+    of one line. Crossing out a label or a few words is much smaller."""
+    h, w = strikes.shape
+    x0 = min(line["x"][0] for line in lines)
+    x1 = max(line["x"][-1] for line in lines)
+    top = lines[0]["top"] - BRACKET_GAP - SPAN_LABEL_SIZE * 1.1
+    bottom = lines[-1]["bottom"]
+    cx0, cx1 = max(0, int(x0 * s)), min(w, int(np.ceil(x1 * s)))
+    cy0, cy1 = max(0, int(top * s)), min(h, int(np.ceil(bottom * s)))
+    if cx1 <= cx0 or cy1 <= cy0:
+        return False
+    region = strikes[cy0:cy1, cx0:cx1].astype(np.uint8)
+    # Join the pieces of a stroke that the black print interrupts
+    k = max(3, int(round(3.0 * s)))
+    region = cv2.dilate(region, np.ones((k, k), np.uint8))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(region)
+    if n <= 1:
+        return False
+    height = (bottom - top) * s
+    if len(lines) == 1:
+        return any(
+            stats[i, cv2.CC_STAT_WIDTH] >= settings.text_strike_width * (x1 - x0) * s
+            and stats[i, cv2.CC_STAT_WIDTH] >= 60 * s
+            and stats[i, cv2.CC_STAT_HEIGHT] >= 0.6 * height
+            for i in range(1, n)
+        )
+    # The print breaks a stroke into pieces: add up the rows that long
+    # pieces cover. An X on a label or a word is much shorter than a line
+    # pitch, and a line through words covers few rows.
+    pitch = (lines[1]["top"] - lines[0]["top"]) * s
+    rows = np.zeros(region.shape[0], dtype=bool)
+    for i in range(1, n):
+        bw, bh = stats[i, cv2.CC_STAT_WIDTH], stats[i, cv2.CC_STAT_HEIGHT]
+        if math.hypot(bw, bh) >= 1.2 * pitch and bh >= 0.5 * pitch:
+            y = stats[i, cv2.CC_STAT_TOP]
+            rows[y : y + bh] = True
+    covered = float(rows.sum())
+    return covered >= settings.text_strike_height * height and covered >= 1.5 * pitch
 
 
 @dataclass
@@ -594,6 +912,10 @@ class ScanResult:
     errors: list[str]
     incomplete: list[str]  # docs with pages that weren't scanned
     calibrated: dict[str, list[str]]  # page ID -> labels calibrated on it
+    # The crossing-out pen, for pages with printed suggestions: its color
+    # name, and whether it was calibrated from its box on the pages
+    strike_color: Optional[str] = None
+    strike_calibrated: bool = False
 
 
 def process_scans(
@@ -601,6 +923,7 @@ def process_scans(
     layouts: Layouts,
     colors: dict[str, str],
     *,
+    strike_color: Optional[str] = None,
     tokenizer: Tokenizer = whitespace_tokenizer,
     settings: Settings = Settings(),
     paragraphs: bool = False,
@@ -611,16 +934,23 @@ def process_scans(
     """Read the highlights from scans of printed pages and make one example
     per text (or paragraph) with its spans.
 
-    colors (dict[str, str]): Label to the name of its pen's color.
+    colors (dict[str, str]): Label to the name or hex code of its pen's
+        color. The boxes filled in on the pages calibrate them.
+    strike_color (Optional[str]): Color of the pen that crossed out printed
+        suggestions, if its box on the pages wasn't marked. Defaults to the
+        color in older layout files, or red.
     RETURNS (ScanResult): Examples in Prodigy's format, with "text", "spans",
         "tokens" and "meta", and the crop of the scan as JPEG bytes under
         "_scan_jpeg" (if crops is True).
     """
     base_pens = PenColors.from_names(colors)
+    if strike_color is not None:
+        strike_hue(strike_color)  # raises if it's not a known color
     errors: list[str] = []
     scans: dict[str, PageScan] = {}
     calibrated: dict[str, list[str]] = {}
     measured_all: dict[str, list[float]] = {}
+    measured_strike: list[float] = []
     for name, img in images:
         try:
             scan = straighten(name, img, layouts, settings.scale)
@@ -636,13 +966,36 @@ def process_scans(
         calibrated[scan.page_id] = sorted(measured)
         for label, hue in measured.items():
             measured_all.setdefault(label, []).append(hue)
-        log(f"✔ {name}: page {scan.page_id} ({scan.n_markers}/4 markers, calibrated: {', '.join(sorted(measured)) or 'none'})")
+        names = sorted(measured)
+        if scan.layout.suggestions:
+            hue = measure_strike_swatch(scan, lab, settings)
+            if hue is not None:
+                measured_strike.append(hue)
+                names.append("crossing-out pen")
+        log(f"✔ {name}: page {scan.page_id} ({scan.n_markers}/4 markers, calibrated: {', '.join(names) or 'none'})")
     # Pens that were calibrated on some page are used for all pages
     run_hues = {label: _circular_median(values) for label, values in measured_all.items()}
+    run_pens = base_pens.with_calibration(run_hues)
+    # The crossing-out pen: from its boxes, or the color given or in the layout
+    strike_hue_deg: Optional[float] = None
+    strike_label: Optional[str] = None
+    if any(scan.layout.suggestions for scan in scans.values()):
+        if measured_strike:
+            strike_hue_deg = _circular_median(measured_strike)
+            strike_label = strike_name(strike_hue_deg)
+            log(f"ℹ Read the crossing-out pen from its box on {len(measured_strike)} page(s): {strike_label}")
+        else:
+            legacy = next((s.layout.suggestions.get("strike_color") for s in scans.values() if s.layout.suggestions), None)
+            strike_hue_deg = strike_hue(strike_color or legacy or "red")
+            strike_label = _strike_label(strike_color or legacy, strike_hue_deg)
+            log(f"ℹ The crossing-out pen's box wasn't marked: reading what's crossed out with a {strike_label} pen")
+        close = close_strike_hues(strike_hue_deg, run_pens)
+        if close:
+            log(f"⚠ The {strike_label} crossing-out pen is close in color to the pen of {', '.join(close)}: check the reading of crossed-out spans")
     coverage: dict[tuple[str, int], DocCoverage] = {}
     for page_id, scan in scans.items():
-        page_pens = base_pens.with_calibration(run_hues)
-        page_labels = read_page(scan, page_pens, settings, coverage)
+        page_pens = run_pens
+        page_labels = read_page(scan, page_pens, settings, coverage, strike_hue_deg)
         if debug_dir is not None:
             write_debug(scan, page_labels, list(page_pens.hues), Path(debug_dir))
 
@@ -664,9 +1017,10 @@ def process_scans(
                 continue
             cov = coverage[(layout.batch, doc_index)]
             text = doc["text"]
+            printed = doc.get("spans") if layout.suggestions else None
             ranges = split_paragraphs(text) if paragraphs else [(0, len(text))]
             for para_index, (start, end) in enumerate(ranges):
-                eg = make_example(text, start, end, cov, tokenizer, settings)
+                eg = make_example(text, start, end, cov, tokenizer, settings, printed)
                 meta = dict(doc.get("meta") or {})
                 meta.update(
                     {
@@ -678,19 +1032,37 @@ def process_scans(
                 )
                 if len(ranges) > 1:
                     meta["paragraph"] = para_index + 1
+                if printed is not None:
+                    meta["corrections"] = describe_corrections(eg["_corrections"])
+                    eg["strike_color"] = strike_label or "red"
+                if eg.pop("_crossed_out", False):
+                    meta["crossed_out"] = True
+                    meta["corrections"] = "text crossed out: ignored"
+                    log(f"ℹ Text {doc_index + 1} of batch {layout.batch} is crossed out: it's saved with the answer 'ignore'")
                 eg["meta"] = meta
                 if crops:
                     eg["_scan_jpeg"] = crop_scan(scans, cov, eg, text, start)
                 examples.append(eg)
-    return ScanResult(examples, sorted(scans), errors, incomplete, calibrated)
+    return ScanResult(examples, sorted(scans), errors, incomplete, calibrated, strike_label, bool(measured_strike))
 
 
-def make_example(text: str, start: int, end: int, cov: DocCoverage, tokenizer: Tokenizer, settings: Settings) -> dict[str, Any]:
+def make_example(
+    text: str,
+    start: int,
+    end: int,
+    cov: DocCoverage,
+    tokenizer: Tokenizer,
+    settings: Settings,
+    printed: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """The example for text[start:end]. With printed suggestions, the spans
+    are the printed ones as corrected on paper, the printed spans are kept
+    under "printed_spans", and what happened to them under "_corrections"."""
     sub = text[start:end]
     chars = {i - start: c for i, c in cov.chars.items() if start <= i < end}
     tokens = tokenizer(sub)
     spans = find_spans(sub, chars, tokens, settings)
-    return {
+    eg: dict[str, Any] = {
         "text": sub,
         "tokens": [
             {"text": t.text, "start": t.start, "end": t.end, "id": i, "ws": t.end < len(sub) and sub[t.end].isspace()}
@@ -699,6 +1071,101 @@ def make_example(text: str, start: int, end: int, cov: DocCoverage, tokenizer: T
         "spans": spans,
         "_char_range": [start, end],
     }
+    if printed is not None:
+        in_range = [
+            {"start": p["start"] - start, "end": p["end"] - start, "label": p["label"]}
+            for p in printed
+            if p["start"] >= start and p["end"] <= end
+        ]
+        struck = {i - start: v for i, v in cov.struck.items() if start <= i < end}
+        label_struck = {
+            (a - start, b - start, label): v for (a, b, label), v in cov.label_struck.items() if a >= start and b <= end
+        }
+        pen_ink = {i - start: v for i, v in cov.pen_ink.items() if start <= i < end}
+        eg["spans"], eg["_corrections"] = apply_corrections(sub, in_range, spans, struck, tokens, settings, label_struck, pen_ink)
+        eg["printed_spans"] = [align_span(p, tokens) for p in in_range]
+    if cov.crossed_out:
+        # The whole text is crossed out: ignore it, whatever was marked in it
+        eg["spans"] = []
+        eg["answer"] = "ignore"
+        eg["_crossed_out"] = True
+    return eg
+
+
+def align_span(span: dict[str, Any], tokens: list[Token]) -> dict[str, Any]:
+    """A span with its token indices, widened to whole tokens."""
+    inside = [i for i, t in enumerate(tokens) if t.end > span["start"] and t.start < span["end"]]
+    if not inside:
+        return {"start": span["start"], "end": span["end"], "label": span["label"]}
+    first, last = inside[0], inside[-1]
+    return {"start": tokens[first].start, "end": tokens[last].end, "token_start": first, "token_end": last, "label": span["label"]}
+
+
+def apply_corrections(
+    text: str,
+    printed: list[dict[str, Any]],
+    highlights: list[dict[str, Any]],
+    struck: dict[int, float],
+    tokens: list[Token],
+    settings: Settings,
+    label_struck: Optional[dict[tuple[int, int, str], float]] = None,
+    pen_ink: Optional[dict[int, float]] = None,
+) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Merge the printed suggestions with the corrections on paper:
+    - a highlight crossed out with the pen (an X or a line over its words)
+      is a mistake: it's dropped,
+    - a highlight over a printed span replaces it, so annotators can change
+      a label or the boundaries by highlighting, with the label crossed out
+      or not,
+    - a printed span crossed out with the pen, on its label or through its
+      words, is removed,
+    - other printed spans stay,
+    - highlights elsewhere are added.
+    RETURNS: The spans, and the printed spans by outcome ("kept",
+        "crossed_out", "changed"), with the highlights "added" and the
+        highlights crossed out ("removed").
+    """
+    label_struck = label_struck or {}
+
+    def through_words(span: dict[str, Any]) -> bool:
+        widths = [struck[i] for i in range(span["start"], span["end"]) if i in struck and not text[i].isspace()]
+        return bool(widths) and sum(widths) / len(widths) >= settings.strike_coverage
+
+    out: dict[str, list[dict[str, Any]]] = {"kept": [], "crossed_out": [], "changed": [], "added": [], "removed": []}
+    pen_ink = pen_ink or {}
+
+    def highlight_crossed(span: dict[str, Any]) -> bool:
+        # The arms of an X stick out a little on either side
+        ink = sum(pen_ink.get(i, 0.0) for i in range(span["start"] - 1, span["end"] + 1))
+        return ink >= settings.highlight_strike_area
+
+    removed = [h for h in highlights if highlight_crossed(h)]
+    highlights = [h for h in highlights if h not in removed]
+    out["removed"] = removed
+    spans = list(highlights)
+    for p in printed:
+        over = [h for h in highlights if h["start"] < p["end"] and h["end"] > p["start"]]
+        if over:
+            same = len(over) == 1 and (over[0]["start"], over[0]["end"], over[0]["label"]) == (p["start"], p["end"], p["label"])
+            out["kept" if same else "changed"].append(p)
+            continue
+        on_label = label_struck.get((p["start"], p["end"], p["label"]), 0.0) >= settings.label_strike_coverage
+        if on_label or through_words(p):
+            out["crossed_out"].append(p)
+            continue
+        out["kept"].append(p)
+        spans.append(align_span(p, tokens))
+    out["added"] = [h for h in highlights if not any(h["start"] < p["end"] and h["end"] > p["start"] for p in printed)]
+    spans.sort(key=lambda s: (s["start"], s["end"]))
+    return spans, out
+
+
+def describe_corrections(corrections: dict[str, list[dict[str, Any]]]) -> str:
+    """A summary like "3 kept, 1 crossed out, 1 changed, 2 added"."""
+    labels = {"removed": "highlights crossed out"}
+    keys = ("kept", "crossed_out", "changed", "added", "removed")
+    parts = [f"{len(corrections[k])} {labels.get(k, k.replace('_', ' '))}" for k in keys if corrections.get(k)]
+    return ", ".join(parts) or "no suggestions"
 
 
 def crop_scan(scans: dict[str, PageScan], cov: DocCoverage, eg: dict[str, Any], text: str, offset: int, max_width: int = 1100) -> bytes:
@@ -738,12 +1205,14 @@ def crop_scan(scans: dict[str, PageScan], cov: DocCoverage, eg: dict[str, Any], 
 
 
 def write_debug(scan: PageScan, pixel_labels: np.ndarray, labels: list[str], debug_dir: Path) -> None:
-    """Write the straightened page with the pixels that count as each pen."""
+    """Write the straightened page with the pixels that count as each pen,
+    and the crossing-out pen in black."""
     debug_dir.mkdir(parents=True, exist_ok=True)
     palette = np.array([[0, 0, 0], [0, 200, 255], [180, 60, 255], [255, 140, 0], [0, 180, 0], [0, 0, 255], [255, 0, 255]], np.uint8)
     overlay = scan.image.copy()
     for i in range(len(labels)):
         overlay[pixel_labels == i + 1] = palette[(i + 1) % len(palette)]
+    overlay[pixel_labels == -2] = (0, 0, 0)
     out = cv2.addWeighted(scan.image, 0.5, overlay, 0.5, 0)
     cv2.imwrite(str(debug_dir / f"{scan.page_id}.jpg"), out, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
@@ -781,7 +1250,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Read highlights from scans of printed pages.")
     parser.add_argument("layouts", type=Path, help="Layout file or directory with .layout.json files")
     parser.add_argument("scans", type=Path, help="Scan image, PDF or directory of them")
-    parser.add_argument("--labels", type=Path, required=True, help="Label scheme JSON with colors")
+    parser.add_argument("--labels", type=Path, required=True, help="Label scheme JSON with each label's pen color in its \"meta\"")
+    parser.add_argument("--strike-color", help="Color of the pen that crossed out suggestions, if its box wasn't marked (default: red)")
     parser.add_argument("--output", type=Path, help="JSONL file for the examples")
     parser.add_argument("--debug", type=Path, help="Directory for debug images of each page")
     parser.add_argument("--paragraphs", action="store_true", help="One example per paragraph")
@@ -798,6 +1268,7 @@ def main() -> None:
         iter_scan_images(iter_scan_files(args.scans)),
         layouts,
         colors,
+        strike_color=args.strike_color,
         tokenizer=tokenizer,
         paragraphs=args.paragraphs,
         crops=False,
@@ -805,11 +1276,20 @@ def main() -> None:
     )
     for eg in result.examples:
         spans = ", ".join(f"{eg['text'][s['start']:s['end']]} ({s['label']})" for s in eg["spans"])
-        print(f"[{eg['meta']['text_number']}] {spans or '-'}")
+        ignored = " [ignore: text crossed out]" if eg.get("answer") == "ignore" else ""
+        print(f"[{eg['meta']['text_number']}]{ignored} {spans or '-'}")
+        if "_corrections" in eg:
+            details = [
+                f"{name}: " + ", ".join(eg["text"][p["start"] : p["end"]] for p in eg["_corrections"][key])
+                for key, name in (("crossed_out", "crossed out"), ("removed", "highlights crossed out"))
+                if eg["_corrections"].get(key)
+            ]
+            print(f"    {eg['meta']['corrections']}" + (f" ({'; '.join(details)})" if details else ""))
     if args.output:
         with args.output.open("w", encoding="utf8") as f:
             for eg in result.examples:
                 eg.pop("_scan_jpeg", None)
+                eg.pop("_corrections", None)
                 f.write(json.dumps(eg, ensure_ascii=False) + "\n")
 
 

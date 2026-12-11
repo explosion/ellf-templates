@@ -1,6 +1,6 @@
 __title__ = "paper_annotation"
 __name__ = "paper_annotation"
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 __summary__ = "Annotate named entities on paper with highlighter pens: read scans of highlighted pages, review them with Prodigy and a Gemini agent."
 __uri__ = ""
 __author__ = "Explosion"
