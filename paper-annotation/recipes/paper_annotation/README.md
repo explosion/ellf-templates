@@ -2,7 +2,7 @@
 
 Custom Ellf recipes for annotating on paper with highlighter pens:
 
-- `paper_scans_read` (action, `recipes/read_scans.py`): reads the highlights in scans of pages printed with `scripts/generate_pdfs.py` and saves them as a `ner` dataset. The computer vision is in `scan.py`, which has no Ellf dependencies and can run on its own: `python -m paper_annotation.scan <layout> <scans> --labels labels.json`.
+- `paper_scans_read` (action, `recipes/read_scans.py`): reads the highlights in scans of pages printed with `scripts/generate_pdfs.py` and saves them as a `ner` dataset. The pages don't name colors: the label colors are given to the action and calibrated by the boxes filled in on the pages. For pages printed with suggestions (`--spans`), it also reads what was crossed out with a pen: suggestions (an X on the label or a line through the words), highlights (dropped) and whole texts (saved with the answer `ignore`, and left out of the review task), with the pen's color read from the "Cross out" box (or `--strike-color`). The computer vision is in `scan.py`, which has no Ellf dependencies and can run on its own: `python -m paper_annotation.scan <layout> <scans> --labels labels.json`.
 - `paper_scans_review` (task, `recipes/review.py`): reviews the spans with the crop of the scan under the text, in the colors of the pens.
 - `paper_scans_agent` (agent, `recipes/agent.py`): checks each text against its scan with a Gemini model.
 

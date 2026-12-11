@@ -43,7 +43,7 @@ shows the part of the scan with this text.
 {text}
 </text>
 
-<spans_read_from_scan>
+{printed}<spans_read_from_scan>
 {spans}
 </spans_read_from_scan>
 
@@ -54,7 +54,7 @@ automatic reading can go wrong like this:
 - two names next to each other with the same color became one span
 - a faint highlight was missed, or a color was read as the wrong label
 - something crossed out or scribbled over was read as a highlight
-{task}
+{printed_errors}{task}
 
 Answer with JSON only, in this form:
 {{"spans": [{{"text": "<exact text of the span>", "label": "<LABEL>", "occurrence": 0}}], "changed": true, "note": "<one short sentence on what you changed, or empty>"}}
@@ -77,6 +77,47 @@ given by the color of the highlight, and also correct clear mistakes against
 the label definitions: a name that should have been highlighted but wasn't, a
 highlight with the wrong color for its label, or one that includes words
 that aren't part of the name.
+"""
+
+
+PRINTED = """\
+This text was printed with suggestions to correct, such as a model's
+predictions. Each suggestion is a thin gray bracket above its words, with the
+label in small gray type at its start. They're print, not highlighter ink.
+The person corrected them on paper:
+- a correct suggestion was left alone, and stays
+- a wrong suggestion was crossed out with a {strike} pen, usually with an X on
+  its label or a line through its words, and is removed
+- a highlight over a suggestion, crossed out or not, replaces it, for example
+  to change its label or its boundaries
+- a missing name was highlighted, and is added
+- a highlight crossed out with the {strike} pen was a mistake, and is removed
+
+<printed_suggestions>
+{suggestions}
+</printed_suggestions>
+
+"""
+
+PRINTED_ERRORS = """- a small or faint {strike} X or line on a suggestion or a highlight was missed, so it was kept
+- a {strike} X on a neighboring label or highlight, or a line that ran on, removed a span that wasn't crossed out
+"""
+
+FAITHFUL_TASK_PRINTED = """
+Return the spans as the person corrected them on paper: the suggestions they
+didn't cross out or highlight over, and the highlights, with each label given
+by the color of the highlight. Keep their decisions, even where you'd
+annotate differently, including suggestions they left alone: only fix what
+the automatic reading got wrong.
+"""
+
+CORRECT_TASK_PRINTED = """
+Return the spans as the person corrected them on paper: the suggestions they
+didn't cross out or highlight over, and the highlights, with each label given
+by the color of the highlight. Also correct clear mistakes against the label
+definitions, including wrong suggestions the person left alone: a name that
+should be marked but isn't, a wrong label, or a span that includes words that
+aren't part of the name.
 """
 
 
@@ -266,6 +307,9 @@ def build_prompt(task: Dict[str, Any], config: Dict[str, Any], correct_annotator
     anns = task.get("user_anns") or task.get("server_anns") or {}
     spans = [{"text": text[s["start"] : s["end"]], "label": s["label"]} for s in anns.get("spans") or []]
     definitions = config.get("label_definitions") or {}
+    extras = task.get("extras") or {}
+    printed = extras.get("printed_spans", task.get("printed_spans"))
+    strike = extras.get("strike_color") or task.get("strike_color") or "red"
     lines = []
     for name in names_of(config):
         line = f"- {name}"
@@ -279,12 +323,21 @@ def build_prompt(task: Dict[str, Any], config: Dict[str, Any], correct_annotator
             line += " Not: " + "; ".join(definition["do_not_mark"])
         lines.append(line)
     guidelines = config.get("guidelines")
+    if printed is not None:
+        suggestions = [{"text": text[s["start"] : s["end"]], "label": s["label"]} for s in printed]
+        printed_block = PRINTED.format(strike=strike, suggestions=json.dumps(suggestions, ensure_ascii=False, indent=1))
+        task_text = CORRECT_TASK_PRINTED if correct_annotator else FAITHFUL_TASK_PRINTED
+    else:
+        printed_block = ""
+        task_text = CORRECT_TASK if correct_annotator else FAITHFUL_TASK
     return PROMPT.format(
         labels="\n".join(lines),
         guidelines=f"\n<guidelines>\n{guidelines}\n</guidelines>\n" if guidelines else "",
         text=text,
+        printed=printed_block,
         spans=json.dumps(spans, ensure_ascii=False, indent=1),
-        task=CORRECT_TASK if correct_annotator else FAITHFUL_TASK,
+        printed_errors=PRINTED_ERRORS.format(strike=strike) if printed is not None else "",
+        task=task_text,
     )
 
 

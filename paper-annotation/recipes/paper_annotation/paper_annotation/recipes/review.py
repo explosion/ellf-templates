@@ -1,4 +1,4 @@
-from typing import Any, Dict, Iterator, Literal, Union
+from typing import Any, Dict, Iterable, Iterator, List, Literal, Union
 
 from ellf_recipes_sdk import (
     AnnotationSettings,
@@ -62,6 +62,31 @@ Compare with the scan under the text (click **Show the scan** if it's folded awa
 can't be checked, for example because the scan is unreadable, skip it.
 """
 
+CORRECTIONS_INSTRUCTIONS = """
+## Pre-highlighted texts
+
+Some texts were printed with suggestions to correct, such as a model's
+predictions, shown on paper as gray brackets above the words with the label
+at the start. On paper, correct suggestions were left alone, wrong ones
+crossed out with a {strike} pen (an X on the label or a line through the
+words), and missing names highlighted. A highlight over a suggestion
+replaces it, for example to change its label or boundaries. A highlight
+crossed out with the pen was a mistake and is dropped, and texts crossed
+out as a whole are skipped. The spans here are the result, and
+**corrections** in the meta says how many suggestions were kept, crossed
+out or changed, and how many highlights were crossed out.
+
+- **Missed crossing-out:** a small or faint X may not have been read, so a
+  wrong suggestion or highlight is still marked. Remove it if it's crossed
+  out in the scan. An X over a highlight in a color close to the pen's is
+  the hardest to see.
+- **Crossed out by mistake:** an X on a neighboring label or highlight, or
+  a line that ran on, can remove a correct span. Add it back if the scan
+  shows it wasn't crossed out.
+- **Kept but wrong:** the annotator may have missed a wrong suggestion. Only
+  correct it if the task asks you to correct the annotator.
+"""
+
 
 def label_table(colors: Dict[str, str], definitions: Dict[str, Dict[str, Any]]) -> str:
     from ..util import ui_color
@@ -74,16 +99,24 @@ def label_table(colors: Dict[str, str], definitions: Dict[str, Dict[str, Any]]) 
     return "\n".join(rows)
 
 
-def review_stream(input: InputDataset) -> Iterator[Dict[str, Any]]:
-    """The scan's annotations as tasks with the spans as suggestions."""
+def load_rows(input: InputDataset) -> List[Dict[str, Any]]:
     from prodigy.structured_types import SpansManualExample
+
+    return [SpansManualExample.from_dict(d).to_unst() for d in input.load()]
+
+
+def review_stream(rows: Iterable[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
+    """The scan's annotations as tasks with the spans as suggestions."""
     from prodigy.util import set_hashes
 
-    rows = [SpansManualExample.from_dict(d).to_unst() for d in input.load()]
+    rows = list(rows)
     # Prefer the scan's own annotations if the dataset has others as well
     from_scan = [eg for eg in rows if eg.get("_annotator_id") == SCAN_ANNOTATOR]
     seen = set()
     for eg in from_scan or rows:
+        if eg.get("answer") == "ignore" and (eg.get("meta") or {}).get("crossed_out"):
+            # Crossed out on paper: nothing to review
+            continue
         task = {
             "text": eg["text"],
             "tokens": eg.get("tokens", []),
@@ -92,6 +125,10 @@ def review_stream(input: InputDataset) -> Iterator[Dict[str, Any]]:
         }
         if eg.get("scan"):
             task["scan"] = eg["scan"]
+        # Pages printed with suggestions: what was printed, for the agent
+        if eg.get("printed_spans") is not None:
+            task["printed_spans"] = eg["printed_spans"]
+            task["strike_color"] = eg.get("strike_color", "red")
         task = set_hashes(task, input_keys=("text",), task_keys=("spans",), overwrite=True)
         if task["_input_hash"] in seen:
             continue
@@ -152,6 +189,8 @@ def paper_scans_review(
     except ValueError as exc:
         raise RecipeError(str(exc)) from None
     definitions = scheme.definitions()
+    rows = load_rows(input)
+    strike_colors = sorted({eg.get("strike_color", "red") for eg in rows if eg.get("printed_spans") is not None})
     template = SCAN_TEMPLATE_HIDDEN if hide_scan else SCAN_TEMPLATE_SHOWN
     blocks = [{"view_id": "ner_manual"}, {"view_id": "html", "html_template": template}]
     config: Dict[str, Any] = {
@@ -164,9 +203,11 @@ def paper_scans_review(
     if settings.instructions is None:
         # The agent reads these too, as the task's instructions
         config["instructions"] = INSTRUCTIONS.format(label_table=label_table(colors, definitions))
+        if strike_colors:
+            config["instructions"] += CORRECTIONS_INSTRUCTIONS.format(strike=" or ".join(strike_colors))
     return {
         "dataset": dataset.name,
-        "stream": review_stream(input),
+        "stream": review_stream(rows),
         "view_id": "blocks",
         "parse_as": SpansManualExample,
         "exclude": settings.exclude_names,

@@ -24,7 +24,7 @@ from ..util import COLORS_EXAMPLE, SCAN_ANNOTATOR
 @ellf_type(
     "paper-scans-read-advanced-settings",
     title="Advanced settings",
-    description="How highlights are told apart from paper and print. The defaults work for normal highlighter pens on white paper.",
+    description="How highlights and crossed-out suggestions are told apart from paper and print. The defaults work for normal highlighter pens on white paper.",
     props=CustomTypeProps(widget="collapsible"),
     field_props={
         "token_coverage": FloatProps(
@@ -53,6 +53,17 @@ from ..util import COLORS_EXAMPLE, SCAN_ANNOTATOR
             min=5.0,
             max=90.0,
         ),
+        "strike_color": TextProps(
+            title="Crossing-out pen color",
+            description="For pages printed with suggestions: the color of the pen that crossed them out (red, blue, green, purple or a hex color). Only used if its box on the pages wasn't marked.",
+        ),
+        "strike_coverage": FloatProps(
+            title="Crossed-out share of a suggestion",
+            description="For pages printed with suggestions: how much of a suggestion's width a pen line has to cross to remove it.",
+            min=0.05,
+            max=1.0,
+            step=0.05,
+        ),
     },
 )
 @dataclass
@@ -61,11 +72,13 @@ class ReadScansAdvancedSettings:
     gap_coverage: float = 0.2
     min_chroma: float = 12.0
     max_hue_diff: float = 40.0
+    strike_coverage: float = 0.3
+    strike_color: str = "red"
 
 
 @action_recipe(
     title="Read highlighter scans",
-    description="Turn scans or photos of pages you annotated with highlighter pens into named entity annotations. Each pen color is a label. The pages are matched to the texts with the layout file of the printed PDF, so no OCR or model is needed.",
+    description="Turn scans or photos of pages you annotated with highlighter pens into named entity annotations. Each pen color is a label: the printed pages don't name colors, so you set them here, and the boxes filled in on the pages calibrate them. The pages are matched to the texts with the layout file of the printed PDF, so no OCR or model is needed. Pages printed with suggestions to correct keep the suggestions that weren't crossed out or highlighted over.",
     category="data",
     field_props={
         "dataset": props.dataset_choice,
@@ -75,7 +88,7 @@ class ReadScansAdvancedSettings:
         ),
         "label": ChoiceProps(
             title="Labels and pen colors",
-            description='A labels asset with the color of each label\'s highlighter in its `meta`, like `{"color": "yellow"}`, or a JSON object of labels and colors.',
+            description='Which highlighter color stands for which label: a labels asset with the color in each label\'s `meta`, like `{"color": "yellow"}`, or a JSON object of labels and colors. The printed pages only show the labels.',
             widget="switcher",
             choice={
                 "labels": Props(
@@ -104,7 +117,7 @@ class ReadScansAdvancedSettings:
     cli_names={
         "label-labels": "label-scheme",
         "label-str": "label-colors",
-        **{f"advanced.{name}": name for name in ("token-coverage", "gap-coverage", "min-chroma", "max-hue-diff")},
+        **{f"advanced.{name}": name for name in ("token-coverage", "gap-coverage", "min-chroma", "max-hue-diff", "strike-coverage", "strike-color")},
     },
 )
 def paper_scans_read(
@@ -119,7 +132,10 @@ def paper_scans_read(
 ) -> None:
     """Read the highlights in scans of printed pages and save them to a
     dataset as annotations of the paper-scan annotator, one example per text
-    (or paragraph), with a crop of the scan for review.
+    (or paragraph), with a crop of the scan for review. For pages printed
+    with suggestions (`generate_pdfs.py --spans`), the spans are the printed
+    ones as corrected on paper, the printed ones are kept under
+    "printed_spans", and meta.corrections summarizes what changed.
 
     Contract:
         Raises:
@@ -139,6 +155,7 @@ def paper_scans_read(
 
     try:
         _, colors = resolve_labels(label)
+        scan_lib.strike_hue(advanced.strike_color)
     except ValueError as exc:
         raise RecipeError(str(exc)) from None
     msg.info("Pen colors: " + ", ".join(f"{name} = {color}" for name, color in colors.items()))
@@ -164,11 +181,13 @@ def paper_scans_read(
         gap_coverage=advanced.gap_coverage,
         min_chroma=advanced.min_chroma,
         max_hue_diff=advanced.max_hue_diff,
+        strike_coverage=advanced.strike_coverage,
     )
     result = scan_lib.process_scans(
         scan_lib.iter_scan_images(files),
         layouts,
         colors,
+        strike_color=advanced.strike_color,
         tokenizer=scan_lib.spacy_tokenizer(nlp),
         settings=settings,
         paragraphs=paragraphs,
@@ -181,12 +200,17 @@ def paper_scans_read(
         )
 
     examples = []
+    corrections = {"kept": 0, "crossed_out": 0, "changed": 0, "added": 0, "removed": 0}
     for eg in result.examples:
         jpeg = eg.pop("_scan_jpeg", b"")
         eg.pop("_char_range", None)
+        for key, spans in (eg.pop("_corrections", None) or {}).items():
+            if eg.get("answer") != "ignore":
+                corrections[key] += len(spans)
         if jpeg:
             eg["scan"] = media.put(jpeg, mimetype="image/jpeg")
-        eg["answer"] = "accept"
+        # A text crossed out on paper already has the answer "ignore"
+        eg["answer"] = eg.get("answer", "accept")
         eg["_annotator_id"] = SCAN_ANNOTATOR
         eg["_view_id"] = "ner_manual"
         examples.append(set_hashes(eg, input_keys=("text",), task_keys=("spans",)))
@@ -204,6 +228,15 @@ def paper_scans_read(
         f"Saved {len(examples)} examples with {n_spans} spans from {len(result.pages)} pages to '{dataset.name}'",
         ", ".join(f"{name}: {n}" for name, n in counts.items()),
     )
+    ignored = [str(eg["meta"]["text_number"]) for eg in examples if eg.get("answer") == "ignore"]
+    if ignored:
+        msg.info(f"{len(ignored)} text(s) were crossed out on paper and saved with the answer 'ignore'", "Texts " + ", ".join(ignored))
+    if any(eg.get("printed_spans") is not None for eg in examples):
+        msg.info(
+            "Printed suggestions: "
+            + scan_lib.describe_corrections({k: [None] * n for k, n in corrections.items()})
+            + " (changed: a highlight over the suggestion replaced it)"
+        )
     if result.errors:
         msg.warn(f"Couldn't read {len(result.errors)} scan(s)", "\n".join(result.errors))
     if result.incomplete:
@@ -213,4 +246,4 @@ def paper_scans_read(
         )
     uncalibrated = [page for page, labels in result.calibrated.items() if not labels]
     if len(uncalibrated) == len(result.calibrated):
-        msg.info("No calibration boxes were filled in, so the default pen colors were used.")
+        msg.info("No calibration boxes were filled in, so the colors given for the labels were used as they are.")
