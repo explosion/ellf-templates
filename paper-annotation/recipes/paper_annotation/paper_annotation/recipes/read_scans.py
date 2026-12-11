@@ -78,7 +78,7 @@ class ReadScansAdvancedSettings:
 
 @action_recipe(
     title="Read highlighter scans",
-    description="Turn scans or photos of pages you annotated with highlighter pens into named entity annotations. Each pen color is a label: the printed pages don't name colors, so you set them here, and the boxes filled in on the pages calibrate them. The pages are matched to the texts with the layout file of the printed PDF, so no OCR or model is needed. Pages printed with suggestions to correct keep the suggestions that weren't crossed out or highlighted over.",
+    description="Turn scans or photos of pages annotated with highlighter pens into named entities: one pen color per label, calibrated by the boxes on the pages. Pre-highlighted pages keep the suggestions that weren't crossed out or highlighted over.",
     category="data",
     field_props={
         "dataset": props.dataset_choice,
